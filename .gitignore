@@ -1,0 +1,9 @@
+.fleet/
+.idea/
+jpgs/
+logs/
+weights/
+*.pt
+*.tar.gz
+*.zip
+__pycache__/

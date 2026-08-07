@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=大巨蛋 2-7 攝影機辨識
+Comment=點擊即可啟動大巨蛋 2-7 攝影機辨識程式
+Exec=bash /home/trtc/Desktop/camera_project/run_dajudan_2-7.sh
+Path=/home/trtc/Desktop/camera_project
+Icon=video-display
+Terminal=true
+StartupNotify=true
+Categories=Application;Utility;

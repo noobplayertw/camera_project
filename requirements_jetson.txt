@@ -1,0 +1,22 @@
+# Jetson Orin 所需 Python 套件清單
+# 說明：torch / torchvision 不在此清單，需使用 JetPack 官方提供的版本
+# 安裝方式：pip install -r requirements_jetson.txt
+
+# YOLO 核心
+ultralytics
+
+# 影像處理（Jetson 上建議用系統的 libopencv，這裡保險起見也列出）
+opencv-python-headless
+
+# 幾何計算（用於多邊形區域判斷）
+shapely
+
+# 科學計算
+numpy
+
+# 其他常用工具
+Pillow
+PyYAML
+requests
+tqdm
+psutil
