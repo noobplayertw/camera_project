@@ -30,7 +30,7 @@ if [ -z "$DISPLAY" ]; then
 fi
 
 echo "=============================================="
-echo "  啟動 Dajudan 影像辨識程式"
+echo "  啟動 Dajudan 影像辨識與照片下載服務"
 echo "  - 工作目錄: $(pwd)"
 echo "  - 來源: 本機攝影機 (--source 0)"
 echo "  - 裝置: GPU 0 (--device 0)"
@@ -39,7 +39,16 @@ echo "  - 模式: 鏡像顯示 (--mirror)"
 echo "=============================================="
 echo ""
 
-# 執行程式
+# 檢查並自動在背景啟動照片下載伺服器 (server.py + Cloudflare Tunnel)
+if ! pgrep -f "server.py" > /dev/null; then
+    echo "[INFO] 啟動背景照片下載伺服器 server.py..."
+    python3 server.py > server.log 2>&1 &
+    SERVER_PID=$!
+    trap "kill $SERVER_PID 2>/dev/null" EXIT
+    sleep 2
+fi
+
+# 執行辨識主程式
 python3 "Dajudan_2-7_linux.py" \
     --source 0 \
     --device 0 \

@@ -2,13 +2,17 @@
 # 國父紀念館_2-7 優化修復版 (包含已註解的 PostgreSQL 本地儲存預留)
 
 import argparse
+import datetime
 import gc
+import socket
 import time
 from collections import defaultdict
 from pathlib import Path
 
 import cv2
 import numpy as np
+import requests
+import qrcode
 import torch
 from shapely.geometry import Polygon, Point
 
@@ -19,10 +23,45 @@ from ultralytics.utils.plotting import Annotator, colors
 from DbSender import MultiprocessMSSQLSender as Sender
 
 
-
-
 current_region = None
 counting_regions = []
+
+# 拍照與 QR Code 全域變數
+trigger_photo_flag = False
+PHOTO_DIR = Path(__file__).resolve().parent / "captured_photos"
+PHOTO_BTN_RECT = (10, 585, 160, 630)  # (x1, y1, x2, y2) 預設拍照按鈕位置
+
+
+def get_local_ip():
+    """取得本機區域網路 IP 位址"""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
+
+def generate_qr_code_cv2(url, size=(180, 180)):
+    """將 URL 轉為 OpenCV BGR 格式的 QR Code 圖片"""
+    try:
+        qr = qrcode.QRCode(
+            version=1,
+            error_correction=qrcode.constants.ERROR_CORRECT_L,
+            box_size=8,
+            border=2,
+        )
+        qr.add_data(url)
+        qr.make(fit=True)
+        qr_img = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+        qr_np = np.array(qr_img)
+        qr_bgr = cv2.cvtColor(qr_np, cv2.COLOR_RGB2BGR)
+        return cv2.resize(qr_bgr, size)
+    except Exception as e:
+        print(f"⚠️ 生成 QR Code 失敗: {e}")
+        return None
 
 
 def init_three_equal_regions(width, height):
@@ -62,9 +101,15 @@ def init_three_equal_regions(width, height):
 
 
 def mouse_callback(event, x, y, flags, param):
-    global current_region, counting_regions
+    global current_region, counting_regions, trigger_photo_flag
 
     if event == cv2.EVENT_LBUTTONDOWN:
+        # 檢查是否點擊拍照按鈕
+        bx1, by1, bx2, by2 = PHOTO_BTN_RECT
+        if bx1 <= x <= bx2 and by1 <= y <= by2:
+            trigger_photo_flag = True
+            return
+
         for region in counting_regions:
             if region["polygon"].contains(Point((x, y))):
                 current_region = region
@@ -108,6 +153,11 @@ def run(
     mirror_mode = mirror
     vid_frame_count = 0
     track_history = defaultdict(list)
+
+    # 建立照片儲存目錄與 QR Code 狀態變數
+    PHOTO_DIR.mkdir(parents=True, exist_ok=True)
+    current_qr_img = None
+    qr_display_timer = 0
     # MS SQL 資料庫發送器初始化
     count_message = Sender(num_workers=2)
 
@@ -246,6 +296,29 @@ def run(
             mirror_color = (0, 255, 0) if mirror_mode else (200, 200, 200)
             cv2.putText(frame, mirror_text, (img_width - 240, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, mirror_color, 2)
 
+            # 畫出 [ PHOTO ] 拍照按鈕 (左下角)
+            btn_x1, btn_y1, btn_x2, btn_y2 = PHOTO_BTN_RECT
+            cv2.rectangle(frame, (btn_x1, btn_y1), (btn_x2, btn_y2), (0, 140, 255), -1)
+            cv2.rectangle(frame, (btn_x1, btn_y1), (btn_x2, btn_y2), (255, 255, 255), 2)
+            cv2.putText(frame, "PHOTO [C]", (btn_x1 + 12, btn_y1 + 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+
+            # 繪製與疊加 QR Code (若在 15 秒顯示時間內)
+            if current_qr_img is not None and time.time() < qr_display_timer:
+                remaining = int(qr_display_timer - time.time())
+                qr_h, qr_w, _ = current_qr_img.shape
+                x_off = img_width - qr_w - 10
+                y_off = img_height - qr_h - 40
+                frame[y_off : y_off + qr_h, x_off : x_off + qr_w] = current_qr_img
+                cv2.putText(
+                    frame,
+                    f"Scan QR to Download! ({remaining}s)",
+                    (x_off - 45, y_off - 10),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.55,
+                    (0, 255, 255),
+                    2,
+                )
+
             if view_img:
                 if vid_frame_count == 1:
                     cv2.namedWindow("Taipei Metro Region Counter Movable", cv2.WINDOW_NORMAL)
@@ -264,6 +337,32 @@ def run(
             elif key == ord("m") or key == ord("M"):
                 mirror_mode = not mirror_mode
                 print(f"[Info] 鏡像模式切換為: {'開啟 (ON)' if mirror_mode else '關閉 (OFF)'}")
+            elif trigger_photo_flag or key in [ord("c"), ord("C"), ord(" ")]:
+                trigger_photo_flag = False
+                now_str = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+                photo_filename = f"photo_{now_str}.jpg"
+                photo_path = PHOTO_DIR / photo_filename
+                cv2.imwrite(str(photo_path), frame)
+                print(f"\n📸 [Photo] 照片已儲存至: {photo_path}")
+
+                # 嘗試向 server.py (FastAPI) 查詢當前公開 Tunnel 網址
+                download_url = None
+                try:
+                    res = requests.get("http://localhost:8000/get_tunnel_url", timeout=0.5)
+                    if res.status_code == 200:
+                        data = res.json()
+                        if data.get("success") and data.get("tunnel_url"):
+                            download_url = f"{data['tunnel_url']}/download/{photo_filename}"
+                except Exception:
+                    pass
+
+                if not download_url:
+                    local_ip = get_local_ip()
+                    download_url = f"http://{local_ip}:8000/download/{photo_filename}"
+
+                print(f"🔗 [Photo] 下載連結: {download_url}")
+                current_qr_img = generate_qr_code_cv2(download_url, size=(180, 180))
+                qr_display_timer = time.time() + 15
 
     if video_writer is not None:
         video_writer.release()

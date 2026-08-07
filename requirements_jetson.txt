@@ -20,3 +20,8 @@ PyYAML
 requests
 tqdm
 psutil
+
+# 相機照片下載伺服器與 QR Code
+qrcode
+fastapi
+uvicorn
