@@ -53,6 +53,7 @@ python3 "Dajudan_2-7_linux.py" \
     --source 0 \
     --device 0 \
     --view \
+    --weight yolo26s.pt \
     --mirror
 
 echo ""

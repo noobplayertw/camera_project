@@ -149,7 +149,7 @@ def run(
     img_height=640,
     mirror=False,
 ):
-    global counting_regions
+    global counting_regions, trigger_photo_flag
     mirror_mode = mirror
     vid_frame_count = 0
     track_history = defaultdict(list)

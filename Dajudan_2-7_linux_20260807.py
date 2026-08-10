@@ -238,7 +238,7 @@ def run(
             y_offset = 30
             for direction, count in direction_counts.items():
                 text = f"{direction}: {count}"
-                cv2.putText(frame, text, (10, y_offset), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
+                #cv2.putText(frame, text, (10, y_offset), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
                 y_offset += 30
 
             # 顯示鏡像模式狀態標籤 (右上角)
